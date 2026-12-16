@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import type { Session } from '@supabase/supabase-js';
+import { onAuthStateChanged, signInWithEmailAndPassword, signOut, type User } from 'firebase/auth';
 import { ArrowLeft, Link2, Loader2, LogOut, Trash2 } from 'lucide-react';
-import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import { auth } from '@/lib/firebase';
+import { addVideo, deleteVideo, listVideos } from '@/lib/videoStore';
 import { siteConfig } from '@/config';
 import {
   fetchYouTubeTitle,
@@ -23,8 +24,11 @@ function Login() {
     e.preventDefault();
     setBusy(true);
     setError('');
-    const { error: err } = await supabase.auth.signInWithPassword({ email, password });
-    if (err) setError('Wrong email or password.');
+    try {
+      await signInWithEmailAndPassword(auth, email.trim(), password);
+    } catch {
+      setError('Wrong email or password.');
+    }
     setBusy(false);
   };
 
@@ -57,7 +61,7 @@ function Login() {
   );
 }
 
-function Dashboard({ session }: { session: Session }) {
+function Dashboard({ user }: { user: User }) {
   const [url, setUrl] = useState('');
   const [title, setTitle] = useState('');
   const [busy, setBusy] = useState(false);
@@ -65,11 +69,11 @@ function Dashboard({ session }: { session: Session }) {
   const [videos, setVideos] = useState<VideoRow[]>([]);
 
   const load = async () => {
-    const { data } = await supabase
-      .from('latest_videos')
-      .select('*')
-      .order('created_at', { ascending: false });
-    setVideos((data as VideoRow[]) ?? []);
+    try {
+      setVideos(await listVideos());
+    } catch {
+      setVideos([]);
+    }
   };
 
   useEffect(() => {
@@ -92,44 +96,49 @@ function Dashboard({ session }: { session: Session }) {
       thumb = youtubeThumbnail(parsed.videoId);
       if (!finalTitle) finalTitle = await fetchYouTubeTitle(parsed.url);
     }
-    const { error } = await supabase.from('latest_videos').insert({
-      platform: parsed.platform,
-      video_id: parsed.videoId,
-      url: parsed.url,
-      title: finalTitle,
-      thumbnail_url: thumb,
-    });
-    if (error) {
-      setMsg({
-        ok: false,
-        text: error.code === '23505' ? 'This video is already added.' : 'Could not save. Are you logged in as admin?',
+    try {
+      const result = await addVideo({
+        platform: parsed.platform,
+        video_id: parsed.videoId,
+        url: parsed.url,
+        title: finalTitle,
+        thumbnail_url: thumb,
       });
-    } else {
-      setMsg({ ok: true, text: 'Video added! It is now live on the site.' });
-      setUrl('');
-      setTitle('');
-      await load();
+      if (result === 'duplicate') {
+        setMsg({ ok: false, text: 'This video is already added.' });
+      } else {
+        setMsg({ ok: true, text: 'Video added! It is now live on the site.' });
+        setUrl('');
+        setTitle('');
+        await load();
+      }
+    } catch {
+      setMsg({ ok: false, text: 'Could not save. Are you logged in as admin?' });
     }
     setBusy(false);
   };
 
   const onDelete = async (id: string) => {
     if (!window.confirm('Delete this video from the site?')) return;
-    await supabase.from('latest_videos').delete().eq('id', id);
+    try {
+      await deleteVideo(id);
+    } catch {
+      setMsg({ ok: false, text: 'Could not delete. Are you logged in as admin?' });
+    }
     await load();
   };
 
-  const isAdmin = session.user.email === siteConfig.adminEmail;
+  const isAdmin = (user.email ?? '').toLowerCase() === siteConfig.adminEmail.toLowerCase();
 
   return (
     <div className="mt-10 space-y-8">
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm text-neutral-400">
-          Logged in as <span className="text-white">{session.user.email}</span>
+          Logged in as <span className="text-white">{user.email}</span>
         </p>
         <button
           type="button"
-          onClick={() => supabase.auth.signOut()}
+          onClick={() => void signOut(auth)}
           className="btn-ghost !px-5 !py-2 !text-[11px]"
         >
           <LogOut size={14} /> LOGOUT
@@ -214,16 +223,15 @@ function Dashboard({ session }: { session: Session }) {
 }
 
 export default function AdminPanel() {
-  const [session, setSession] = useState<Session | null>(null);
+  const [user, setUser] = useState<User | null>(null);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session);
+    // Fires once with the restored session (or null), then on every login/logout.
+    return onAuthStateChanged(auth, (u) => {
+      setUser(u);
       setReady(true);
     });
-    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
-    return () => sub.subscription.unsubscribe();
   }, []);
 
   return (
@@ -232,16 +240,7 @@ export default function AdminPanel() {
         <ArrowLeft size={16} /> Back to site
       </a>
       <h1 className="mt-6 font-display text-4xl font-bold text-white">ADMIN PANEL</h1>
-      {!isSupabaseConfigured ? (
-        <p className="glass mt-10 p-6 text-neutral-300">
-          Database is not connected yet. Add <code>VITE_SUPABASE_URL</code> and{' '}
-          <code>VITE_SUPABASE_ANON_KEY</code> in Vercel, then redeploy.
-        </p>
-      ) : !ready ? null : session ? (
-        <Dashboard session={session} />
-      ) : (
-        <Login />
-      )}
+      {!ready ? null : user ? <Dashboard user={user} /> : <Login />}
     </div>
   );
 }

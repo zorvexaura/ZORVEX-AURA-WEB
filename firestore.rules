@@ -1,0 +1,23 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Latest Videos: everyone can read, only the admin can add / edit / delete.
+    match /latest_videos/{id} {
+      allow read: if true;
+      allow write: if request.auth != null
+        && request.auth.token.email == "d89862403@gmail.com";
+    }
+
+    // Visitor counter: everyone can read, and can only add exactly +1.
+    match /site_metrics/{id} {
+      allow read: if true;
+      allow create: if id == 'main'
+        && request.resource.data.keys().hasOnly(['visit_count'])
+        && request.resource.data.visit_count == 1;
+      allow update: if id == 'main'
+        && request.resource.data.keys().hasOnly(['visit_count'])
+        && request.resource.data.visit_count == resource.data.visit_count + 1;
+    }
+  }
+}

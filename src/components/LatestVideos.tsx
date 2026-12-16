@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ArrowUpRight, Play } from 'lucide-react';
 import Reveal from '@/components/Reveal';
 import { InstagramIcon, YouTubeIcon } from '@/components/icons';
-import { supabase } from '@/lib/supabase';
+import { listVideos } from '@/lib/videoStore';
 import { instagramEmbedUrl, instagramKindFromUrl, type VideoRow } from '@/lib/videos';
 
 function YouTubeCard({ video }: { video: VideoRow }) {
@@ -99,12 +99,8 @@ export default function LatestVideos() {
     let active = true;
     (async () => {
       try {
-        const { data, error } = await supabase
-          .from('latest_videos')
-          .select('*')
-          .order('created_at', { ascending: false })
-          .limit(9);
-        if (active) setVideos(error || !data ? [] : (data as VideoRow[]));
+        const data = await listVideos(9);
+        if (active) setVideos(data);
       } catch {
         if (active) setVideos([]);
       }
