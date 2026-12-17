@@ -14,7 +14,7 @@ Vite + React + Tailwind. Single page site (hash links, no server rewrites needed
    The site is fully static - only `dist/` is needed on the server.
 4. Point the domain to the server.
 
-Before building, replace `zorvexaura.example.com` with the real domain in
+Before building, replace `zorvexweb.vercel.app` with the real domain in
 `public/sitemap.xml` and `public/robots.txt`.
 
 ## Videos, admin login, visitor counter (Firebase)

@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://zorvexaura.example.com/sitemap.xml
+Sitemap: https://zorvexweb.vercel.app/sitemap.xml
